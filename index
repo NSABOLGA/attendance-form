@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>NSP Attendance | NSA Bolgatanga</title>
+  <style>
+    body { font-family: Arial, sans-serif; background:#f2f2f2; margin:0; padding:30px; }
+    h1 { text-align:center; color:#333; }
+    form { max-width:500px; margin:auto; background:#fff; padding:20px; border-radius:10px; box-shadow:0 0 10px rgba(0,0,0,0.1);}
+    label { display:block; margin-top:15px; font-weight:bold; }
+    input, button { width:100%; padding:10px; margin-top:5px; font-size:15px; }
+    button { background:#006400; color:#fff; border:none; border-radius:5px; cursor:pointer; }
+    button:hover { background:#228B22; }
+    #signaturePad { border:2px dashed #ccc; width:100%; height:150px; }
+    #locationStatus { margin-top:5px; color:#555; font-size:14px; }
+  </style>
+</head>
+<body>
+  <h1>NSP Attendance Tracker - Bolgatanga</h1>
+  <form id="attendanceForm">
+    <label>Full Name</label>
+    <input type="text" id="name" placeholder="Enter your full name as displayed on your appointment letter" required>
+
+    <label>NSA Number</label>
+    <input type="text" id="empId" placeholder="Enter your NSA Number" required>
+
+    <label>Location</label>
+    <button type="button" id="getLocationBtn">📍 Get Current Location</button>
+    <div id="locationStatus">Not yet captured</div>
+
+    <label>Signature</label>
+    <canvas id="signaturePad"></canvas>
+    <button type="button" id="clearSigBtn">Clear Signature</button>
+
+    <br><br>
+    <button type="submit">✅ Submit Attendance</button>
+  </form>
+
+  <script>
+    const WEB_APP_URL = "https://script.google.com/macros/s/AKfycbyXW-PlmimWiyuM6rUWhgpDA1rAXU7EIRXUcfSYpoFajg7j30UUAkb1yhRmVtcmREs/exec";
+
+    const signaturePad = document.getElementById('signaturePad');
+    const ctx = signaturePad.getContext('2d');
+    let drawing = false;
+    let lastX, lastY;
+
+    function resizeCanvas() {
+      const data = signaturePad.toDataURL();
+      signaturePad.width = signaturePad.offsetWidth;
+      signaturePad.height = signaturePad.offsetHeight;
+      const img = new Image();
+      img.src = data;
+      img.onload = () => ctx.drawImage(img, 0, 0);
+    }
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
+    signaturePad.addEventListener('mousedown', e => { drawing = true; [lastX,lastY]=[e.offsetX,e.offsetY]; });
+    signaturePad.addEventListener('mouseup', ()=> drawing=false);
+    signaturePad.addEventListener('mouseout', ()=> drawing=false);
+    signaturePad.addEventListener('mousemove', draw);
+
+    function draw(e){
+      if(!drawing) return;
+      ctx.lineWidth=2; ctx.lineCap='round'; ctx.strokeStyle='#000';
+      ctx.beginPath();
+      ctx.moveTo(lastX,lastY);
+      ctx.lineTo(e.offsetX,e.offsetY);
+      ctx.stroke();
+      [lastX,lastY]=[e.offsetX,e.offsetY];
+    }
+
+    document.getElementById('clearSigBtn').addEventListener('click', ()=>{
+      ctx.clearRect(0,0,signaturePad.width,signaturePad.height);
+    });
+
+    // === LOCATION CAPTURE ===
+    let latitude='', longitude='', mapsLink='';
+    document.getElementById('getLocationBtn').addEventListener('click', ()=>{
+      if(navigator.geolocation){
+        navigator.geolocation.getCurrentPosition(pos=>{
+          latitude = pos.coords.latitude;
+          longitude = pos.coords.longitude;
+          mapsLink = `https://www.google.com/maps?q=${latitude},${longitude}`;
+          document.getElementById('locationStatus').innerHTML = 
+            "✅ Captured: " + latitude.toFixed(4) + ", " + longitude.toFixed(4);
+        }, err=>{
+          document.getElementById('locationStatus').innerHTML = "❌ Failed: " + err.message;
+        });
+      } else {
+        document.getElementById('locationStatus').innerHTML = "❌ Geolocation not supported";
+      }
+    });
+
+    // === FORM SUBMIT ===
+    document.getElementById('attendanceForm').addEventListener('submit', e=>{
+      e.preventDefault();
+      const name = document.getElementById('name').value.trim();
+      const empId = document.getElementById('empId').value.trim();
+      const signatureDataURL = signaturePad.toDataURL();
+      const timestamp = new Date().toISOString();
+
+      if(!latitude || !longitude){
+        alert("Please click 'Get Location' first.");
+        return;
+      }
+
+      if(signatureDataURL.length < 1000){
+        alert("Please sign before submitting.");
+        return;
+      }
+
+      const payload = {
+        name, empId, latitude, longitude, mapsLink,
+        signatureDataURL, timestamp
+      };
+
+      fetch(WEB_APP_URL, {
+        method:'POST',
+        body: JSON.stringify(payload),
+        headers: { 'Content-Type': 'application/json' }
+      })
+      .then(res => res.text())
+      .then(msg => {
+        alert("Attendance submitted successfully!");
+        document.getElementById('attendanceForm').reset();
+        ctx.clearRect(0,0,signaturePad.width,signaturePad.height);
+        document.getElementById('locationStatus').innerHTML = "Not yet captured";
+      })
+      .catch(err => alert("Error: " + err));
+    });
+  </script>
+</body>
+</html>
